@@ -79,13 +79,13 @@ function Update-Address($card) {
 if ($Keep) {
     if ((Test-Path $Log) -and (Get-Item $Log).Length -gt 200KB) { Get-Content $Log -Tail 500 | Set-Content "$Log.new"; Move-Item "$Log.new" $Log -Force }
     $mine = @(if (Test-Path $Before) { Import-Csv $Before | ForEach-Object { $_.Card } })
-    $good = 0
+    $good = 0; $asked = 0
     foreach ($i in 1..30) {
         $fine = $true
         foreach ($card in @(Get-NetAdapter | Where-Object { $_.Status -eq 'Up' -and $mine -contains "$($_.InterfaceGuid)" })) {
             try {
                 if ((Get-Checks $card) -ne 0) { Stop-Check $card; Say "$($card.Name): Windows had turned the check on again, turned it off" }
-                if (Test-Refused $card) { Say "refused, $(Show-Addresses $card)"; Update-Address $card; Say "now, $(Show-Addresses $card)" }
+                if ($asked -lt 5 -and (Test-Refused $card)) { $asked++; Say "refused, $(Show-Addresses $card)"; Update-Address $card; Say "now, $(Show-Addresses $card)" }
                 if (-not (Get-GoodAddress $card)) { $fine = $false }
             } catch { $fine = $false }            # the card went away while we looked
         }
