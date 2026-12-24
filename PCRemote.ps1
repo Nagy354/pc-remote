@@ -41,8 +41,10 @@ if ($Code -notmatch '^[a-z0-9]{16}$') {
     Set-Content -Path $CodeFile -Value $Code
 }
 
-# The address of this PC on the home network. A VPN or a virtual network card would give
-# an address the phone can't reach, so real cards with a router behind them come first.
+# The address of this PC on the home network, or nothing while the Wi-Fi is still connecting.
+# A VPN or a virtual network card has an address the phone can't reach, so real cards with a
+# router behind them come first. 169.254.x.x only means "no address yet" and never counts.
+$script:Seen = ''
 function Get-HomeAddress {
     $way = ''
     try {
@@ -51,17 +53,27 @@ function Get-HomeAddress {
         $way = $s.LocalEndPoint.Address.ToString()
         $s.Close()
     } catch { }
-    $real = @()
+    $best = ''; $bestRank = 99; $all = @()
     foreach ($n in [Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces()) {
-        if ("$($n.OperationalStatus)" -ne 'Up') { continue }
-        if (@('Ethernet', 'GigabitEthernet', 'Wireless80211') -notcontains "$($n.NetworkInterfaceType)") { continue }
-        if ("$($n.Name) $($n.Description)" -match 'virtual|vethernet|hyper-v|vpn|tap-|wintun|wireguard|tailscale|warp|host-only|parsec') { continue }
+        if ("$($n.OperationalStatus)" -ne 'Up' -or "$($n.NetworkInterfaceType)" -eq 'Loopback') { continue }
+        $virtual = "$($n.Name) $($n.Description)" -match 'virtual|vethernet|hyper-v|vpn|tap-|wintun|wireguard|tailscale|warp|host-only|parsec|radmin|zerotier|hamachi'
         $p = $n.GetIPProperties()
-        if (-not ($p.GatewayAddresses | Where-Object { "$($_.Address.AddressFamily)" -eq 'InterNetwork' -and "$($_.Address)" -ne '0.0.0.0' })) { continue }
-        foreach ($u in $p.UnicastAddresses) { if ("$($u.Address.AddressFamily)" -eq 'InterNetwork') { $real += "$($u.Address)" } }
+        $router = [bool]($p.GatewayAddresses | Where-Object { "$($_.Address.AddressFamily)" -eq 'InterNetwork' -and "$($_.Address)" -ne '0.0.0.0' })
+        foreach ($u in $p.UnicastAddresses) {
+            if ("$($u.Address.AddressFamily)" -ne 'InterNetwork') { continue }
+            $ip = "$($u.Address)"
+            $all += "$ip ($($n.Name)$(if ($router) { ', router' })$(if ($virtual) { ', virtual' }))"
+            if ($ip.StartsWith('169.254.')) { continue }
+            $rank = 4
+            if ($router) { $rank = 2 }
+            if ($ip -eq $way) { $rank-- }
+            if ($virtual) { $rank += 10 }
+            if ($rank -lt $bestRank) { $best = $ip; $bestRank = $rank }
+        }
     }
-    if ($real.Count -eq 0 -or $real -contains $way) { return $way }
-    return $real[0]
+    $now = $all -join ', '
+    if ($now -ne $script:Seen) { $script:Seen = $now; Write-Log "network: $now -> using '$best'" }
+    return $best
 }
 
 # ---- countdown window ----
@@ -226,7 +238,8 @@ function Invoke-Request($client, $request) {
         $ip = Get-HomeAddress
         $url = ''
         if ($ip) { $url = "http://${ip}:$Port/$Code/" }
-        Send-Reply $stream '200 OK' 'application/json' ([Text.Encoding]::UTF8.GetBytes((@{ url = $url } | ConvertTo-Json -Compress)))
+        $byName = "http://$([Environment]::MachineName.ToLower()).local:$Port/$Code/"
+        Send-Reply $stream '200 OK' 'application/json' ([Text.Encoding]::UTF8.GetBytes((@{ url = $url; name = $byName } | ConvertTo-Json -Compress)))
         return
     }
 

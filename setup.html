@@ -26,6 +26,7 @@
       <li>In the browser menu, choose <b>Add to Home screen</b>.</li>
     </ol>
     <p>Can't scan it? Type this link on the phone:<br><code id="url"></code></p>
+    <p>This one keeps working when the router gives the PC a new address, if your phone supports it:<br><code id="name"></code></p>
     <p>Anyone at home who has this link can turn off your PC, so keep it to yourself.</p>
   </div>
 </main>
@@ -56,13 +57,22 @@ function qr(text) {
   for (let x = N - 1; x > 0; x -= 2, up = !up) { if (x === 6) x--; for (let t = 0; t < N; t++) { const y = up ? N - 1 - t : t; for (const c of [x, x - 1]) if (m[y][c] === null) m[y][c] = (all[k++] || 0) ^ ((y + c) % 2 ? 0 : 1); } }
   return m;
 }
-fetch('setup.json').then(r => r.json()).then(({ url }) => {
-  if (!url) { document.getElementById('h').textContent = 'This PC has no network connection. Connect it to Wi-Fi and reload this page.'; return; }
-  document.getElementById('url').textContent = url;
-  const m = qr(url), s = 10, q = 4, c = document.getElementById('qr'), g = c.getContext('2d'); c.width = c.height = (m.length + 2 * q) * s;
-  g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.fillStyle = '#000';
-  m.forEach((row, y) => row.forEach((v, x) => { if (v) g.fillRect((x + q) * s, (y + q) * s, s, s); }));
-});
+let drawn = '';
+async function look() {
+  let url = '', name = '';
+  try { ({ url, name } = await (await fetch('setup.json', { cache: 'no-store' })).json()); } catch (e) {}
+  document.getElementById('h').textContent = url ? 'Scan this with your phone' : 'Waiting for the Wi-Fi. The code shows up here once the PC is connected.';
+  document.getElementById('qr').style.visibility = url ? '' : 'hidden';
+  document.getElementById('url').textContent = url; document.getElementById('name').textContent = name;
+  if (url && url !== drawn) {
+    drawn = url;
+    const m = qr(url), s = 10, q = 4, c = document.getElementById('qr'), g = c.getContext('2d'); c.width = c.height = (m.length + 2 * q) * s;
+    g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.fillStyle = '#000';
+    m.forEach((row, y) => row.forEach((v, x) => { if (v) g.fillRect((x + q) * s, (y + q) * s, s, s); }));
+  }
+  setTimeout(look, 3000);
+}
+look();
 </script>
 </body>
 </html>
