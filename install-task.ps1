@@ -48,6 +48,10 @@ foreach ($f in 'PCRemote.ps1', 'page.html', 'setup.html', 'icon.png') {
 
 New-NetFirewallRule -DisplayName $Name -Direction Inbound -Action Allow -Protocol TCP -LocalPort $Port -RemoteAddress LocalSubnet -Profile Any | Out-Null
 
+# let the PC wake itself for "Sleep until" (Power options, Sleep, Allow wake timers)
+powercfg.exe /setacvalueindex SCHEME_CURRENT SUB_SLEEP RTCWAKE 1 | Out-Null
+powercfg.exe /setactive SCHEME_CURRENT | Out-Null
+
 $line = "--headless powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$Dir\PCRemote.ps1`" -Port $Port"
 if ($Test) { $line += ' -Test' }
 $action = New-ScheduledTaskAction -Execute "$env:SystemRoot\System32\conhost.exe" -Argument $line

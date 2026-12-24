@@ -1,4 +1,4 @@
-# PC Remote - shut down or sleep this PC from a phone on the same Wi-Fi.
+# PC Remote - shut down or sleep this PC from a phone on the same Wi-Fi, now or on a timer.
 # Runs in the background (installed as a scheduled task by Install.bat).
 # Log: %LOCALAPPDATA%\PCRemote\remote.log
 param(
@@ -77,6 +77,21 @@ public class CountdownWindow : Form {
     [DllImport("kernel32.dll")] static extern bool SetProcessShutdownParameters(uint level, uint flags);
     // Windows closes programs with a low number last, so the phone can still ask what is going on
     public static void CloseMeLast() { SetProcessShutdownParameters(0x100, 0); }
+    [DllImport("kernel32.dll")] static extern uint SetThreadExecutionState(uint flags);
+    // while a timer runs, Windows must not fall asleep by itself and miss it
+    public static void StayAwake(bool on) { SetThreadExecutionState(on ? 0x80000001u : 0x80000000u); }
+    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)] static extern IntPtr CreateWaitableTimer(IntPtr security, bool manual, string name);
+    [DllImport("kernel32.dll", SetLastError = true)] static extern bool SetWaitableTimer(IntPtr timer, ref long due, int period, IntPtr routine, IntPtr arg, bool resume);
+    [DllImport("kernel32.dll")] static extern bool CancelWaitableTimer(IntPtr timer);
+    static IntPtr alarm = IntPtr.Zero;
+    // asks Windows to wake the PC at this time; false if this PC can't do that
+    public static bool WakeAt(DateTime utc) {
+        if (alarm == IntPtr.Zero) alarm = CreateWaitableTimer(IntPtr.Zero, true, null);
+        if (alarm == IntPtr.Zero) return false;
+        long due = utc.ToFileTimeUtc();
+        return SetWaitableTimer(alarm, ref due, 0, IntPtr.Zero, IntPtr.Zero, true) && Marshal.GetLastWin32Error() != 50;
+    }
+    public static void NoWake() { if (alarm != IntPtr.Zero) CancelWaitableTimer(alarm); }
     public bool Cancelled;
     Label text = new Label();
     Button cancel = new Button();
@@ -108,27 +123,61 @@ public class CountdownWindow : Form {
     $Window = New-Object CountdownWindow
 }
 
-# ---- what the PC is doing: idle, counting, doing ----
-$Job = @{ stage = 'idle'; action = ''; until = [DateTime]::MinValue }
+# ---- what the PC is doing: idle, timer (waiting for its time), counting (last seconds), doing ----
+$Job = @{ stage = 'idle'; action = ''; until = [DateTime]::MinValue; force = $false; wake = $null; stay = [DateTime]::MinValue }
+
+function Set-StayAwake($on) { if (-not $NoWindow) { [CountdownWindow]::StayAwake($on) } }
+function Reset-Job {
+    $Job.stage = 'idle'; $Job.action = ''; $Job.force = $false
+    if ($Job.wake -and -not $NoWindow) { [CountdownWindow]::NoWake() }
+    $Job.wake = $null
+    Set-StayAwake $false
+}
+function Start-Timer($action, $seconds, $force) {
+    if ($Job.stage -ne 'idle') { return }
+    $Job.stage = 'timer'; $Job.action = $action; $Job.force = $force
+    $Job.until = [DateTime]::UtcNow.AddSeconds($seconds)
+    Set-StayAwake $true
+    Write-Log "timer: $action at $($Job.until.ToLocalTime().ToString('HH:mm'))$(if ($force) { ', closing programs with unsaved work' })"
+}
+# sleep now, and let Windows wake the PC later; false if it can't
+function Start-SleepUntil($seconds) {
+    if ($Job.stage -ne 'idle') { return $true }
+    $at = [DateTime]::UtcNow.AddSeconds($seconds)
+    $can = $true
+    if (-not $NoWindow) { $can = [CountdownWindow]::WakeAt($at) }
+    if (-not $can) {
+        Write-Log 'this PC cannot wake itself up'
+        if (-not $Test) { return $false }
+    }
+    $Job.wake = $at
+    Write-Log "will wake up at $($at.ToLocalTime().ToString('HH:mm'))"
+    Start-Countdown 'sleep' 'phone'
+    return $true
+}
 
 function Start-Countdown($action, $from) {
-    if ($Job.stage -ne 'idle') { return }
+    if (@('idle', 'timer') -notcontains $Job.stage) { return }
     $Job.stage = 'counting'; $Job.action = $action; $Job.until = [DateTime]::UtcNow.AddSeconds($Countdown)
     Write-Log "$action asked by $from, $Countdown seconds to cancel"
 }
 function Stop-Countdown($from) {
-    if ($Job.stage -ne 'counting') { return }
+    if (@('timer', 'counting') -notcontains $Job.stage) { return }
     Write-Log "$($Job.action) cancelled by $from"
-    $Job.stage = 'idle'; $Job.action = ''
+    Reset-Job
 }
 function Invoke-Action($force) {
     if ($Job.action -eq 'sleep') {
         Write-Log 'going to sleep'
+        Set-StayAwake $false
         if (-not $Test) {
             $ok = [Windows.Forms.Application]::SetSuspendState([Windows.Forms.PowerState]::Suspend, $false, $false)
             if ($ok) { Write-Log 'awake again' } else { Write-Log 'Windows refused to sleep' }
         }
-        $Job.stage = 'idle'; $Job.action = ''
+        # Windows goes back to sleep two minutes after an alarm if nobody touches the PC, so hold it for an hour
+        $alarm = $Job.wake -and [DateTime]::UtcNow -ge $Job.wake.AddSeconds(-20)
+        Reset-Job
+        if ($alarm) { Write-Log 'woke up on time'; Set-StayAwake $true; $Job.stay = [DateTime]::UtcNow.AddHours(1) }
     } else {
         $a = @('/s', '/t', '0')
         if ($force) { $a += '/f' }
@@ -152,10 +201,12 @@ function Send-Reply($stream, $status, $type, [byte[]]$body) {
     $stream.Write($all, 0, $all.Length)
     $stream.Flush()
 }
-function Get-State {
+function Get-State($note = '') {
     $left = 0
-    if ($Job.stage -eq 'counting') { $left = [Math]::Max(0, [Math]::Ceiling(($Job.until - [DateTime]::UtcNow).TotalSeconds)) }
-    $s = @{ pc = [Environment]::MachineName; stage = $Job.stage; action = $Job.action; left = $left; total = $Countdown }
+    if (@('timer', 'counting') -contains $Job.stage) { $left = [Math]::Max(0, [Math]::Ceiling(($Job.until - [DateTime]::UtcNow).TotalSeconds)) }
+    $wake = 0
+    if ($Job.wake) { $wake = [Math]::Max(0, [Math]::Ceiling(($Job.wake - [DateTime]::UtcNow).TotalSeconds)) }
+    $s = @{ pc = [Environment]::MachineName; stage = $Job.stage; action = $Job.action; left = $left; total = $Countdown; wake = $wake; note = $note }
     return [Text.Encoding]::UTF8.GetBytes(($s | ConvertTo-Json -Compress))
 }
 
@@ -195,11 +246,26 @@ function Invoke-Request($client, $request) {
         return
     }
     if ($method -eq 'POST') {
+        # timer/shutdown/3600, timer/shutdown/3600/force, timer/sleep/3600, sleep-until/25200 (all in seconds)
+        if ($what -match '^timer/(shutdown|sleep)/(\d{1,5})(/force)?$' -and [int]$Matches[2] -ge 60 -and [int]$Matches[2] -le 86400) {
+            Start-Timer $Matches[1] ([int]$Matches[2]) ([bool]$Matches[3])
+            Send-Reply $stream '200 OK' 'application/json' (Get-State)
+            return
+        }
+        if ($what -match '^sleep-until/(\d{1,5})$' -and [int]$Matches[1] -ge 120 -and [int]$Matches[1] -le 86400) {
+            $note = ''
+            if (-not (Start-SleepUntil ([int]$Matches[1]))) { $note = 'nowake' }
+            Send-Reply $stream '200 OK' 'application/json' (Get-State $note)
+            return
+        }
         switch ($what) {
-            'shutdown' { Start-Countdown 'shutdown' 'phone' }
-            'sleep'    { Start-Countdown 'sleep' 'phone' }
+            'shutdown' { if ($Job.stage -eq 'idle') { Start-Countdown 'shutdown' 'phone' } }
+            'sleep'    { if ($Job.stage -eq 'idle') { Start-Countdown 'sleep' 'phone' } }
             'cancel'   { Stop-Countdown 'phone' }
-            'now'      { if ($Job.stage -eq 'counting') { $Job.until = [DateTime]::UtcNow } }
+            'now'      {
+                if ($Job.stage -eq 'counting') { $Job.until = [DateTime]::UtcNow }
+                if ($Job.stage -eq 'timer') { Start-Countdown $Job.action 'phone' }
+            }
             'force'    { if ($Job.stage -eq 'doing' -and $Job.action -eq 'shutdown') { Invoke-Action $true } }
             default    { Send-Reply $stream '404 Not Found' 'text/plain' $none; return }
         }
@@ -240,6 +306,14 @@ while ($true) {
         }
 
         $now = [DateTime]::UtcNow
+        if ($Job.stage -eq 'timer' -and $now -ge $Job.until) {
+            # hours late means the PC was asleep in between, so nobody expects it any more
+            if (($now - $Job.until).TotalMinutes -gt 5) { Write-Log 'timer missed, the PC was asleep'; Reset-Job }
+            else { Start-Countdown $Job.action 'timer' }
+        } elseif ($Job.stage -eq 'idle' -and $Job.stay -ne [DateTime]::MinValue -and $now -ge $Job.stay) {
+            $Job.stay = [DateTime]::MinValue
+            Set-StayAwake $false
+        }
         if ($Job.stage -eq 'counting') {
             $left = [int][Math]::Ceiling(($Job.until - $now).TotalSeconds)
             if (-not $NoWindow) {
@@ -254,10 +328,10 @@ while ($true) {
             if (-not $Job.started) {
                 $Job.started = $true
                 if (-not $NoWindow) { $Window.Hide() }
-                Invoke-Action $false
+                Invoke-Action $Job.force
             } else {
                 Write-Log 'the PC is still on, something stopped the shutdown'
-                $Job.stage = 'idle'; $Job.action = ''
+                Reset-Job
             }
         }
         if (-not $NoWindow) {

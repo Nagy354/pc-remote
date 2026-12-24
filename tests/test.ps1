@@ -15,6 +15,12 @@ Check 'countdown' ((Invoke-RestMethod "${b}shutdown" -Method Post).stage -eq 'co
 Start-Sleep 2
 Check 'still counting' ((Invoke-RestMethod "${b}state").left -lt 30)
 Check 'cancel' ((Invoke-RestMethod "${b}cancel" -Method Post).stage -eq 'idle')
+$t = Invoke-RestMethod "${b}timer/shutdown/3600/force" -Method Post
+Check 'timer' ($t.stage -eq 'timer' -and $t.left -gt 3590 -and $t.left -le 3600)
+Check 'cancel the timer' ((Invoke-RestMethod "${b}cancel" -Method Post).stage -eq 'idle')
+$t = Invoke-RestMethod "${b}sleep-until/7200" -Method Post
+Check 'sleep until' ($t.stage -eq 'counting' -and $t.action -eq 'sleep' -and $t.wake -gt 7190)
+$null = Invoke-RestMethod "${b}cancel" -Method Post
 $null = Invoke-RestMethod "${b}sleep" -Method Post
 $null = Invoke-RestMethod "${b}now" -Method Post
 Start-Sleep 5
