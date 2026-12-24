@@ -47,6 +47,7 @@ if ($Code -notmatch '^[a-z0-9]{16}$') {
 # else, doesn't work either.
 $script:Seen = ''
 $script:Tailscale = ''
+$script:Refused = ''          # the address Windows refuses, when there is no other
 function Get-HomeAddress {
     $way = ''
     try {
@@ -55,7 +56,7 @@ function Get-HomeAddress {
         $way = $s.LocalEndPoint.Address.ToString()
         $s.Close()
     } catch { }
-    $best = ''; $bestRank = 99; $all = @(); $tail = ''
+    $best = ''; $bestRank = 99; $all = @(); $tail = ''; $refused = ''
     foreach ($n in [Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces()) {
         if ("$($n.OperationalStatus)" -ne 'Up' -or "$($n.NetworkInterfaceType)" -eq 'Loopback') { continue }
         $card = "$($n.Name) $($n.Description)"
@@ -69,6 +70,7 @@ function Get-HomeAddress {
             try { $state = "$($u.DuplicateAddressDetectionState)" } catch { }
             $bad = $state -in 'Tentative', 'Duplicate', 'Invalid'
             $all += "$ip ($($n.Name)$(if ($router) { ', router' })$(if ($vpn) { ', skipped' })$(if ($bad) { ", $state" }))"
+            if ($state -eq 'Duplicate' -and -not $vpn) { $refused = $ip }
             if ($bad -or $ip.StartsWith('169.254.')) { continue }
             if ($card -match 'tailscale') { $tail = $ip }
             # a virtual machine's own card has a router behind it, a card made for one doesn't
@@ -80,6 +82,7 @@ function Get-HomeAddress {
         }
     }
     $script:Tailscale = $tail
+    $script:Refused = if ($best) { '' } else { $refused }
     $now = $all -join ', '
     if ($now -ne $script:Seen) { $script:Seen = $now; Write-Log "network: $now -> using '$best'" }
     return $best
@@ -250,7 +253,7 @@ function Invoke-Request($client, $request) {
         $byName = "http://$([Environment]::MachineName.ToLower()).local:$Port/$Code/"
         $byTail = ''
         if ($script:Tailscale) { $byTail = "http://$($script:Tailscale):$Port/$Code/" }
-        Send-Reply $stream '200 OK' 'application/json' ([Text.Encoding]::UTF8.GetBytes((@{ url = $url; name = $byName; tailscale = $byTail } | ConvertTo-Json -Compress)))
+        Send-Reply $stream '200 OK' 'application/json' ([Text.Encoding]::UTF8.GetBytes((@{ url = $url; name = $byName; tailscale = $byTail; refused = $script:Refused } | ConvertTo-Json -Compress)))
         return
     }
 

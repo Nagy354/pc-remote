@@ -59,9 +59,9 @@ function qr(text) {
 }
 let drawn = '';
 async function look() {
-  let url = '', name = '', tailscale = '';
-  try { ({ url, name, tailscale } = await (await fetch('setup.json', { cache: 'no-store' })).json()); } catch (e) {}
-  document.getElementById('h').textContent = url ? 'Scan this with your phone' : 'Waiting for the Wi-Fi. The code shows up here once the PC is connected.';
+  let url = '', name = '', tailscale = '', refused = '';
+  try { ({ url, name, tailscale, refused } = await (await fetch('setup.json', { cache: 'no-store' })).json()); } catch (e) {}
+  document.getElementById('h').textContent = url ? 'Scan this with your phone' : refused ? 'Windows refuses to use this PC\'s address, ' + refused + '. Double-click "Fix the address.bat" in the PC Remote folder.' : 'Waiting for the Wi-Fi. The code shows up here once the PC is connected.';
   document.getElementById('qr').style.visibility = url ? '' : 'hidden';
   document.getElementById('url').textContent = url; document.getElementById('name').textContent = tailscale || name;
   document.getElementById('why').textContent = 'This one never changes, ' + (tailscale ? 'but needs Tailscale turned on on your phone too:' : 'if your phone supports it:');

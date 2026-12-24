@@ -28,6 +28,13 @@ $log = Get-Content "$env:LOCALAPPDATA\PCRemote\remote.log" -Raw
 $log
 Check 'would have gone to sleep' ($log -match 'going to sleep')
 Check 'no errors in the log' ($log -notmatch 'error')
+function Checks { @(Get-NetIPInterface -AddressFamily IPv4 -PolicyStore ActiveStore | Sort-Object ifIndex | ForEach-Object { "$($_.ifIndex)=$($_.DadTransmits)" }) -join ' ' }
+$before = Checks
+& powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$root\fix-address.ps1" -NoRenew
+Check 'turns the address check off' ($LASTEXITCODE -eq 0 -and (Checks) -ne $before -and (Checks) -match '=0')
+"$before -> $(Checks)"
+& powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$root\fix-address.ps1" -NoRenew
 & powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$root\install-task.ps1" -Remove
+Check 'uninstalling turns it back on' ((Checks) -eq $before)
 Check 'uninstalls' (-not (Get-ScheduledTask -TaskName 'PC Remote' -ErrorAction SilentlyContinue) -and -not (Test-Path "$env:ProgramFiles\PCRemote"))
 exit $bad

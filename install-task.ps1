@@ -34,6 +34,7 @@ Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $
     ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 Get-NetFirewallRule -DisplayName $Name -ErrorAction SilentlyContinue | Remove-NetFirewallRule
 if ($Remove) {
+    & (Join-Path $PSScriptRoot 'fix-address.ps1') -Undo
     if (Test-Path $Dir) { Remove-Item $Dir -Recurse -Force }
     Write-Host 'PC Remote is removed.' -ForegroundColor Green
     if ($Pause) { Read-Host 'Press Enter to close' | Out-Null }
