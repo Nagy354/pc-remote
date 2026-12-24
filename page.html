@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>PC Remote</title>
+<meta name="theme-color" content="#141b33">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="app.webmanifest">
+<link rel="icon" href="icon.png">
+<link rel="apple-touch-icon" href="icon.png">
+<style>
+  :root { --lit: 1; --night: #141b33; --lamp: #ffc857; }
+  * { box-sizing: border-box; margin: 0; -webkit-tap-highlight-color: transparent; }
+  html, body { height: 100%; }
+  body { background: var(--night); color: #e9ecf7; font: 17px/1.4 system-ui, "Segoe UI", Roboto, sans-serif; display: flex; flex-direction: column; overflow: hidden; user-select: none; -webkit-user-select: none; }
+  svg { flex: 1 1 0; min-height: 0; width: 100%; display: block; }
+  .glow { opacity: var(--lit); transition: opacity 1s linear; }
+  .screen { fill: #0b0f1f; }
+  .lit { fill: #9fd3ff; opacity: var(--lit); transition: opacity 1s linear; }
+  #big { font: 700 58px system-ui, "Segoe UI", Roboto, sans-serif; text-anchor: middle; fill: #10183a; }
+  .dark #big { fill: #55628f; }
+  .led { fill: #2b3766; } .on .led { fill: #6fe08a; }
+  main { flex: none; height: 258px; padding: 18px 18px calc(18px + env(safe-area-inset-bottom)); max-width: 560px; width: 100%; margin: 0 auto; }
+  #say { min-height: 48px; margin-bottom: 14px; text-align: center; text-wrap: balance; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  button { font-family: inherit; font-size: 19px; font-weight: 700; line-height: 1.2; min-height: 92px; border: 0; border-radius: 6px; padding: 12px; width: 100%; background: #2b3766; color: #fff; cursor: pointer; touch-action: manipulation; }
+  button:active { transform: translateY(2px); }
+  button:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+  button.lamp { background: var(--lamp); color: var(--night); }
+  button.text { background: none; min-height: 48px; font-size: 16px; font-weight: 600; color: #aeb9e1; text-decoration: underline; text-underline-offset: 3px; }
+  [hidden] { display: none !important; }
+  @media (orientation: landscape) and (max-height: 520px) { body { flex-direction: row; align-items: center; } svg { height: 100%; } main { flex: 0 0 46%; height: auto; } }
+  @media (prefers-reduced-motion: reduce) { .glow, .lit { transition: none; } }
+</style>
+</head>
+<body class="dark">
+<svg viewBox="0 0 400 420" preserveAspectRatio="xMidYMax meet" aria-hidden="true">
+  <defs>
+    <radialGradient id="g" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#6fb6ff" stop-opacity=".55"/><stop offset="1" stop-color="#6fb6ff" stop-opacity="0"/></radialGradient>
+    <clipPath id="w"><path d="M262 40h104v118H262z"/></clipPath>
+  </defs>
+  <path fill="#1b2445" d="M-400-400h1200v760H-400z"/><path fill="#10162b" d="M-400 360h1200v400H-400z"/>
+  <!-- window -->
+  <g clip-path="url(#w)"><path fill="#0a1026" d="M262 40h104v118H262z"/><circle cx="332" cy="76" r="17" fill="#f3ecd2"/><circle cx="339" cy="70" r="15" fill="#0a1026"/><g fill="#dfe6ff"><circle cx="280" cy="60" r="1.5"/><circle cx="296" cy="98" r="1.2"/><circle cx="346" cy="122" r="1.5"/><circle cx="276" cy="134" r="1"/><circle cx="312" cy="52" r="1"/></g></g>
+  <path fill="none" stroke="#33406f" stroke-width="7" d="M262 40h104v118H262zM314 40v118"/><path fill="#33406f" d="M254 158h120v8H254z"/>
+  <!-- light of the monitor on the wall -->
+  <ellipse class="glow" cx="178" cy="240" rx="270" ry="210" fill="url(#g)"/>
+  <!-- desk -->
+  <path fill="#5a3d33" d="M22 336h356v16H22z"/><path fill="#452e27" d="M36 352h14v80H36zM350 352h14v80h-14z"/>
+  <!-- PC case -->
+  <path fill="#0d1226" d="M304 246h48v90h-48z"/><path fill="#1e284d" d="M310 254h36v5h-36zM310 264h36v5h-36z"/><circle class="led" cx="328" cy="288" r="4"/>
+  <!-- monitor -->
+  <path fill="#0d1226" d="M152 306h52v22h28v8H124v-8h28z"/><rect x="66" y="186" width="224" height="130" rx="6" fill="#0d1226"/>
+  <rect class="screen" x="74" y="194" width="208" height="110"/><rect class="lit" x="74" y="194" width="208" height="110"/>
+  <text id="big" x="178" y="269"></text>
+</svg>
+<main>
+  <p id="say" role="status">Looking for your PC</p>
+  <div class="two" id="idle" hidden>
+    <button id="sleep">Sleep</button>
+    <button id="shutdown">Shut down</button>
+  </div>
+  <div id="counting" hidden>
+    <button id="cancel" class="lamp">Cancel</button>
+    <button id="now" class="text">Don't wait, do it now</button>
+  </div>
+  <div id="stuck" hidden>
+    <button id="force" class="lamp">Shut down anyway</button>
+    <p style="margin-top:12px;font-size:15px;text-align:center;color:#aeb9e1">Unsaved work in open programs will be lost.</p>
+  </div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+let fails = 0, last = null, doingSince = 0, timer = 0, busy = false;
+
+async function ask(what, method) {
+  const stop = new AbortController(), t = setTimeout(() => stop.abort(), 3500);
+  try { const r = await fetch(what, { method, signal: stop.signal, cache: 'no-store' }); if (!r.ok) throw 0; return await r.json(); }
+  finally { clearTimeout(t); }
+}
+function scene(lit, big, on) {
+  document.documentElement.style.setProperty('--lit', lit);
+  document.body.className = on ? (lit < .45 ? 'on dark' : 'on') : 'dark';
+  $('big').textContent = big;
+}
+function show(id, text) {
+  for (const x of ['idle', 'counting', 'stuck']) $(x).hidden = x !== id;
+  if ($('say').textContent !== text) $('say').textContent = text;
+}
+function draw(s) {
+  const sleep = s.action === 'sleep';
+  if (s.stage === 'counting') { doingSince = 0; scene(.12 + .88 * s.left / s.total, s.left, true); show('counting', sleep ? 'Your PC goes to sleep in a moment.' : 'Your PC shuts down in a moment.'); return; }
+  if (s.stage === 'doing') {
+    doingSince = doingSince || Date.now();
+    const stuck = !sleep && Date.now() - doingSince > 40000;
+    scene(.12, '', true); show(stuck ? 'stuck' : '', stuck ? 'Still on. A program is probably asking you to save something.' : sleep ? 'Going to sleep' : 'Shutting down');
+    return;
+  }
+  doingSince = 0; scene(1, '', true); show('idle', s.pc + ' is on.');
+}
+function gone() {
+  const was = last && (last.stage === 'doing' || last.stage === 'counting' && last.left <= 5) ? last.action : '';
+  scene(0, '', false);
+  show('', was === 'sleep' ? 'Your PC is asleep.' : was ? 'Your PC is off.' : 'Can\'t reach your PC. It\'s off or asleep, or your phone isn\'t on the home Wi-Fi.');
+}
+async function look() {
+  clearTimeout(timer);
+  if (!busy) {
+    try { const s = await ask('state', 'GET'); if (!busy) { fails = 0; last = s; draw(s); } }
+    catch (e) { if (++fails >= 2) gone(); }
+  }
+  if (!document.hidden) timer = setTimeout(look, last && last.stage !== 'idle' && fails < 2 ? 1000 : 3000);
+}
+async function press(what) {
+  busy = true;
+  try { last = await ask(what, 'POST'); fails = 0; draw(last); if (navigator.vibrate) navigator.vibrate(25); }
+  catch (e) { $('say').textContent = 'That didn\'t reach your PC. Try again.'; }
+  busy = false; clearTimeout(timer); timer = setTimeout(look, 1000);
+}
+for (const b of ['sleep', 'shutdown', 'cancel', 'now', 'force']) $(b).addEventListener('click', () => { if (b === 'force') doingSince = Date.now(); press(b); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) look(); });
+look();
+</script>
+</body>
+</html>

@@ -1,0 +1,27 @@
+# PC Remote
+
+Shut down your Windows PC, or put it to sleep, from your phone while you're already in bed.
+
+![The page on a phone: the PC is on, counting down, and asleep](docs/phone.jpg)
+
+A small program runs in the background on the PC and serves one page to your home Wi-Fi. There's no app to install, no account, and nothing goes through the internet.
+
+## Install
+
+1. Download this repo (Code, then Download ZIP) and unzip it.
+2. Double-click **Install.bat** and accept the admin prompt.
+3. Your browser opens a QR code. Scan it with your phone, then choose **Add to Home screen** in the phone's browser menu.
+
+It starts with Windows from then on. **Uninstall.bat** removes it.
+
+## Good to know
+
+- You get 30 seconds to cancel, on the phone or on the PC.
+- If a program has unsaved work, Windows waits for it. The phone tells you, and offers to shut down anyway.
+- The link contains a random code, so other people on your Wi-Fi can't use it. The connection itself isn't encrypted, so only use it on a network you trust.
+- The firewall only lets devices on the same network in.
+- It can't turn the PC back on.
+- **The link stopped working?** The router probably gave the PC a new address. Open **Show QR code.bat** and scan again.
+- The log is in `%LOCALAPPDATA%\PCRemote\remote.log`.
+
+Written in PowerShell, which every Windows PC already has. The page is plain HTML.

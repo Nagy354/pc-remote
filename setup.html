@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PC Remote: connect your phone</title>
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  body { min-height: 100vh; background: #141b33; color: #e9ecf7; font: 19px/1.5 system-ui, "Segoe UI", sans-serif; display: grid; place-items: center; padding: 32px; }
+  main { display: flex; flex-wrap: wrap; gap: 48px; align-items: center; justify-content: center; max-width: 900px; }
+  canvas { width: 330px; height: 330px; image-rendering: pixelated; background: #fff; }
+  div { max-width: 430px; }
+  h1 { font-size: 32px; line-height: 1.2; margin-bottom: 18px; }
+  ol { padding-left: 24px; } li { margin-bottom: 10px; }
+  p { margin-top: 18px; color: #aeb9e1; font-size: 16px; } code { color: #ffc857; word-break: break-all; font-size: 16px; user-select: all; }
+</style>
+</head>
+<body>
+<main>
+  <canvas id="qr" role="img" aria-label="QR code with the link for your phone"></canvas>
+  <div>
+    <h1 id="h">Scan this with your phone</h1>
+    <ol>
+      <li>Connect the phone to the same Wi-Fi as this PC.</li>
+      <li>Point its camera at the code and open the link.</li>
+      <li>In the browser menu, choose <b>Add to Home screen</b>.</li>
+    </ol>
+    <p>Can't scan it? Type this link on the phone:<br><code id="url"></code></p>
+    <p>Anyone at home who has this link can turn off your PC, so keep it to yourself.</p>
+  </div>
+</main>
+<script>
+/* QR code, version 4, error correction L: one block of 80 data and 20 check bytes, up to 78 characters */
+function qr(text) {
+  const N = 33, m = Array.from({ length: N }, () => Array(N).fill(null)), bits = [];
+  const put = (v, n) => { for (let i = n - 1; i >= 0; i--) bits.push(v >> i & 1); };
+  const bytes = [...new TextEncoder().encode(text)]; if (bytes.length > 78) throw Error('link too long');
+  put(4, 4); put(bytes.length, 8); bytes.forEach(b => put(b, 8)); put(0, Math.min(4, 640 - bits.length)); while (bits.length % 8) bits.push(0);
+  const data = []; for (let i = 0; i < bits.length; i += 8) data.push(parseInt(bits.slice(i, i + 8).join(''), 2));
+  for (let p = 0xec; data.length < 80; p ^= 0xec ^ 0x11) data.push(p);
+  const mul = (a, b) => { let r = 0; for (; b; b >>= 1) { if (b & 1) r ^= a; a = a << 1 ^ (a & 128 ? 0x11d : 0); } return r; };
+  let gen = [1]; for (let i = 0, r = 1; i < 20; i++, r = mul(r, 2)) { const g = [...gen, 0]; gen.forEach((c, k) => g[k + 1] ^= mul(c, r)); gen = g; }
+  const rem = [...data, ...Array(20).fill(0)]; for (let i = 0; i < 80; i++) { const c = rem[i]; if (c) gen.forEach((g, k) => rem[i + k] ^= mul(g, c)); }
+  const all = [...data, ...rem.slice(80)].flatMap(b => [7, 6, 5, 4, 3, 2, 1, 0].map(i => b >> i & 1));
+  const finder = (x, y) => { for (let j = -1; j < 8; j++) for (let i = -1; i < 8; i++) if (m[y + j] && m[y + j][x + i] !== undefined) { const d = Math.max(Math.abs(i - 3), Math.abs(j - 3)); m[y + j][x + i] = d !== 2 && d !== 4 ? 1 : 0; } };
+  finder(0, 0); finder(N - 7, 0); finder(0, N - 7);
+  for (let j = -2; j < 3; j++) for (let i = -2; i < 3; i++) m[26 + j][26 + i] = Math.max(Math.abs(i), Math.abs(j)) !== 1 ? 1 : 0;
+  for (let i = 8; i < N - 8; i++) m[6][i] = m[i][6] = i % 2 ? 0 : 1;
+  const f = 0b111011111000100, F = i => f >> i & 1;   /* level L, mask 0 */
+  for (let i = 0; i < 15; i++) {
+    m[i < 6 ? i : i < 8 ? i + 1 : N - 15 + i][8] = F(i);
+    m[8][i < 8 ? N - 1 - i : i < 9 ? 7 : 14 - i] = F(i);
+  }
+  m[N - 8][8] = 1;
+  let k = 0, up = true;
+  for (let x = N - 1; x > 0; x -= 2, up = !up) { if (x === 6) x--; for (let t = 0; t < N; t++) { const y = up ? N - 1 - t : t; for (const c of [x, x - 1]) if (m[y][c] === null) m[y][c] = (all[k++] || 0) ^ ((y + c) % 2 ? 0 : 1); } }
+  return m;
+}
+fetch('setup.json').then(r => r.json()).then(({ url }) => {
+  if (!url) { document.getElementById('h').textContent = 'This PC has no network connection. Connect it to Wi-Fi and reload this page.'; return; }
+  document.getElementById('url').textContent = url;
+  const m = qr(url), s = 10, q = 4, c = document.getElementById('qr'), g = c.getContext('2d'); c.width = c.height = (m.length + 2 * q) * s;
+  g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.fillStyle = '#000';
+  m.forEach((row, y) => row.forEach((v, x) => { if (v) g.fillRect((x + q) * s, (y + q) * s, s, s); }));
+});
+</script>
+</body>
+</html>
