@@ -64,7 +64,9 @@ if ($Undo) {
     exit 0
 }
 
-$cards = @(Get-NetAdapter -Physical | Where-Object { $_.Status -eq 'Up' })
+# Cards without IPv4 settings (a card that only feeds a virtual switch) can't have this problem
+$ipv4 = @(Get-NetIPInterface -AddressFamily IPv4 -PolicyStore ActiveStore | ForEach-Object { $_.ifIndex })
+$cards = @(Get-NetAdapter -Physical | Where-Object { $_.Status -eq 'Up' -and $ipv4 -contains $_.ifIndex })
 if (-not $cards) {
     $way = @(Get-NetRoute -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue | ForEach-Object { $_.ifIndex })
     $cards = @(Get-NetAdapter | Where-Object { $_.Status -eq 'Up' -and $way -contains $_.ifIndex })
