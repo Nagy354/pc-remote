@@ -42,9 +42,11 @@ if ($Code -notmatch '^[a-z0-9]{16}$') {
 }
 
 # The address of this PC on the home network, or nothing while the Wi-Fi is still connecting.
-# A VPN or a virtual network card has an address the phone can't reach, so real cards with a
-# router behind them come first. 169.254.x.x only means "no address yet" and never counts.
+# A VPN has an address the phone can't reach, and 169.254.x.x only means "no address yet", so
+# neither ever counts. An address Windows is still checking, or that it found in use somewhere
+# else, doesn't work either.
 $script:Seen = ''
+$script:Tailscale = ''
 function Get-HomeAddress {
     $way = ''
     try {
@@ -53,24 +55,31 @@ function Get-HomeAddress {
         $way = $s.LocalEndPoint.Address.ToString()
         $s.Close()
     } catch { }
-    $best = ''; $bestRank = 99; $all = @()
+    $best = ''; $bestRank = 99; $all = @(); $tail = ''
     foreach ($n in [Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces()) {
         if ("$($n.OperationalStatus)" -ne 'Up' -or "$($n.NetworkInterfaceType)" -eq 'Loopback') { continue }
-        $virtual = "$($n.Name) $($n.Description)" -match 'virtual|vethernet|hyper-v|vpn|tap-|wintun|wireguard|tailscale|warp|host-only|parsec|radmin|zerotier|hamachi'
+        $card = "$($n.Name) $($n.Description)"
+        $vpn = $card -match 'vethernet|vpn|tap-|wintun|wireguard|tailscale|warp|host-only|parsec|radmin|zerotier|hamachi'
         $p = $n.GetIPProperties()
         $router = [bool]($p.GatewayAddresses | Where-Object { "$($_.Address.AddressFamily)" -eq 'InterNetwork' -and "$($_.Address)" -ne '0.0.0.0' })
         foreach ($u in $p.UnicastAddresses) {
             if ("$($u.Address.AddressFamily)" -ne 'InterNetwork') { continue }
             $ip = "$($u.Address)"
-            $all += "$ip ($($n.Name)$(if ($router) { ', router' })$(if ($virtual) { ', virtual' }))"
-            if ($ip.StartsWith('169.254.')) { continue }
+            $state = ''
+            try { $state = "$($u.DuplicateAddressDetectionState)" } catch { }
+            $bad = $state -in 'Tentative', 'Duplicate', 'Invalid'
+            $all += "$ip ($($n.Name)$(if ($router) { ', router' })$(if ($vpn) { ', skipped' })$(if ($bad) { ", $state" }))"
+            if ($bad -or $ip.StartsWith('169.254.')) { continue }
+            if ($card -match 'tailscale') { $tail = $ip }
+            # a virtual machine's own card has a router behind it, a card made for one doesn't
+            if ($vpn -or ($card -match 'virtual|hyper-v' -and -not $router)) { continue }
             $rank = 4
             if ($router) { $rank = 2 }
             if ($ip -eq $way) { $rank-- }
-            if ($virtual) { $rank += 10 }
             if ($rank -lt $bestRank) { $best = $ip; $bestRank = $rank }
         }
     }
+    $script:Tailscale = $tail
     $now = $all -join ', '
     if ($now -ne $script:Seen) { $script:Seen = $now; Write-Log "network: $now -> using '$best'" }
     return $best
@@ -239,7 +248,9 @@ function Invoke-Request($client, $request) {
         $url = ''
         if ($ip) { $url = "http://${ip}:$Port/$Code/" }
         $byName = "http://$([Environment]::MachineName.ToLower()).local:$Port/$Code/"
-        Send-Reply $stream '200 OK' 'application/json' ([Text.Encoding]::UTF8.GetBytes((@{ url = $url; name = $byName } | ConvertTo-Json -Compress)))
+        $byTail = ''
+        if ($script:Tailscale) { $byTail = "http://$($script:Tailscale):$Port/$Code/" }
+        Send-Reply $stream '200 OK' 'application/json' ([Text.Encoding]::UTF8.GetBytes((@{ url = $url; name = $byName; tailscale = $byTail } | ConvertTo-Json -Compress)))
         return
     }
 

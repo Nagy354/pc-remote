@@ -23,7 +23,7 @@ It starts with Windows from then on. **Uninstall.bat** removes it.
 - The link contains a random code, so other people on your Wi-Fi can't use it. The connection itself isn't encrypted, so only use it on a network you trust.
 - The firewall only lets devices on the same network in.
 - It can't wake the PC from the phone or turn it back on.
-- **The link stopped working?** The router probably gave the PC a new address. Open **Show QR code.bat** and scan again. To stop it from happening, reserve the PC's address in the router, or use the `.local` link on that page if your phone opens it.
+- **The link stopped working?** The router probably gave the PC a new address. Open **Show QR code.bat** and scan again. After waking up, the PC can need a minute or two to get back on the Wi-Fi, and the code appears once its address works. To keep one link for good, use the second link on that page: with [Tailscale](https://tailscale.com) on both the PC and the phone it never changes, and without it that's a `.local` link that some phones open.
 - The log is in `%LOCALAPPDATA%\PCRemote\remote.log`.
 
 Written in PowerShell, which every Windows PC already has. The page is plain HTML.
