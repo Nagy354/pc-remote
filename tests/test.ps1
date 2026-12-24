@@ -33,8 +33,33 @@ $before = Checks
 & powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$root\fix-address.ps1" -NoRenew
 Check 'turns the address check off' ($LASTEXITCODE -eq 0 -and (Checks) -ne $before -and (Checks) -match '=0')
 "$before -> $(Checks)"
+$task = Get-ScheduledTask -TaskName 'PC Remote address' -ErrorAction SilentlyContinue
+Check 'the task that keeps it off' (@($task.Triggers).Count -eq 2 -and $task.Principal.UserId -eq 'SYSTEM')
+
+# Turn the check back on, like Windows does, and let the task put it right
+$card = (Import-Csv "$env:ProgramFiles\PCRemote\address-check.csv" | Select-Object -First 1).Card
+$card = Get-NetAdapter | Where-Object { "$($_.InterfaceGuid)" -eq $card }
+Set-NetIPInterface -InterfaceIndex $card.ifIndex -AddressFamily IPv4 -DadTransmits 3
+Start-ScheduledTask -TaskName 'PC Remote address'
+foreach ($i in 1..30) { Start-Sleep 1; if ((Get-NetIPInterface -InterfaceIndex $card.ifIndex -AddressFamily IPv4).DadTransmits -eq 0) { break } }
+Check 'the task turns it off again' ((Get-NetIPInterface -InterfaceIndex $card.ifIndex -AddressFamily IPv4).DadTransmits -eq 0)
+Get-Content "$env:ProgramFiles\PCRemote\address.log" -ErrorAction SilentlyContinue
+
+# What a card restart does to the setting, tried on the virtual card (the real one is our connection)
+$v = Get-NetAdapter -Name 'vEthernet*' | Select-Object -First 1
+if ($v) {
+    foreach ($how in 'cmdlet', 'netsh') {
+        if ($how -eq 'cmdlet') { Set-NetIPInterface -InterfaceIndex $v.ifIndex -AddressFamily IPv4 -DadTransmits 0 }
+        else { netsh.exe interface ipv4 set interface $v.ifIndex dadtransmits=0 store=persistent | Out-Null }
+        Disable-NetAdapter -Name $v.Name -Confirm:$false; Start-Sleep 2; Enable-NetAdapter -Name $v.Name -Confirm:$false; Start-Sleep 5
+        "after a restart of $($v.Name), set with ${how}: $((Get-NetIPInterface -InterfaceAlias $v.Name -AddressFamily IPv4).DadTransmits)"
+    }
+    Set-NetIPInterface -InterfaceAlias $v.Name -AddressFamily IPv4 -DadTransmits 3
+}
+
 & powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$root\fix-address.ps1" -NoRenew
 & powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$root\install-task.ps1" -Remove
+Check 'uninstalling removes the task' (-not (Get-ScheduledTask -TaskName 'PC Remote address' -ErrorAction SilentlyContinue))
 Check 'uninstalling turns it back on' ((Checks) -eq $before)
 Check 'uninstalls' (-not (Get-ScheduledTask -TaskName 'PC Remote' -ErrorAction SilentlyContinue) -and -not (Test-Path "$env:ProgramFiles\PCRemote"))
 exit $bad
