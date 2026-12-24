@@ -149,7 +149,7 @@ foreach ($card in $cards) {
 # Do it again whenever Windows starts or the Wi-Fi connects (WLAN-AutoConfig event 8001)
 $mine = Join-Path $Dir 'fix-address.ps1'
 if ($PSCommandPath -ne $mine) { Copy-Item $PSCommandPath $mine -Force; Unblock-File $mine }
-$wifi = New-CimInstance -ClientOnly -Namespace 'Root/Microsoft/Windows/TaskScheduler' -CimClass (Get-CimClass -Namespace 'Root/Microsoft/Windows/TaskScheduler' -ClassName MSFT_TaskEventTrigger)
+$wifi = New-CimInstance -ClientOnly -CimClass (Get-CimClass -Namespace 'Root/Microsoft/Windows/TaskScheduler' -ClassName MSFT_TaskEventTrigger)
 $wifi.Enabled = $true
 $wifi.Subscription = '<QueryList><Query Id="0" Path="Microsoft-Windows-WLAN-AutoConfig/Operational"><Select Path="Microsoft-Windows-WLAN-AutoConfig/Operational">*[System[EventID=8001]]</Select></Query></QueryList>'
 $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$mine`" -Keep"
